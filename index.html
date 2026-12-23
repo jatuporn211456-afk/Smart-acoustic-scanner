@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071522">
+<title>Smart Acoustic Box Scanner 3D</title>
+<style>
+:root{--bg:#06111c;--panel:#0c1d2b;--line:#1c3b50;--cyan:#55e5f5;--muted:#9bb7c8;--white:#eaf8ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#071522,#030910);color:var(--white);font:15px system-ui,-apple-system,sans-serif}
+header{padding:18px 16px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:19px;margin:0;color:var(--cyan);letter-spacing:.3px}.sub{color:var(--muted);font-size:12px;margin-top:4px}
+.status{font-size:12px;color:#ffd36a;white-space:nowrap}.wrap{padding:0 12px 28px;max-width:850px;margin:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.panel{background:linear-gradient(145deg,#0d2030,#091723);border:1px solid var(--line);border-radius:17px;padding:12px;min-width:0;box-shadow:0 8px 28px #0005}
+.panel h2{font-size:12px;letter-spacing:1px;color:#a9c9d9;margin:0 0 10px;font-weight:650}
+video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#02070c;border-radius:10px;display:block}
+canvas{width:100%;display:block;border-radius:10px;background:#071522}
+#scene{height:auto;aspect-ratio:4/3}#wave,#spectrum{height:115px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.metric{background:#071522;border:1px solid #18384b;border-radius:12px;padding:10px 7px;min-width:0}
+.metric small{display:block;color:var(--muted);font-size:10px}.metric strong{font-size:17px;color:var(--cyan);display:block;margin-top:4px;overflow-wrap:anywhere}
+.controls{display:flex;gap:9px;margin:12px 0}.btn{flex:1;border:0;border-radius:13px;padding:14px 10px;font-size:15px;font-weight:700;background:linear-gradient(100deg,#087eaa,#08a7ba);color:white}
+.btn.secondary{background:#172d3d;border:1px solid #315268}.btn:disabled{opacity:.45}
+.note{font-size:12px;line-height:1.55;color:#a8c0cf;margin:10px 2px}
+.full{margin-top:10px}.tag{display:inline-block;border:1px solid #28526a;color:#9defff;border-radius:20px;padding:4px 8px;font-size:10px;margin:2px}
+#log{font-size:12px;color:#b5cad7;min-height:20px}
+@media(max-width:420px){h1{font-size:16px}.grid{gap:8px}.panel{padding:9px}.metric strong{font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>◇ SMART ACOUSTIC SCANNER 3D</h1><div class="sub">LIVE CAMERA · REAL AUDIO · 3D VIBRATION MODEL</div></div>
+ <div class="status" id="status">● READY</div>
+</header>
+<div class="wrap">
+ <div class="grid">
+  <section class="panel"><h2>LIVE CAMERA</h2><video id="video" autoplay muted playsinline></video><div class="sub">ภาพจากกล้องหลังของโทรศัพท์</div></section>
+  <section class="panel"><h2>3D VIBRATION MODEL</h2><canvas id="scene" width="480" height="360"></canvas><div class="sub">ภาพจำลองตอบสนองต่อระดับเสียง</div></section>
+ </div>
+ <section class="panel full"><h2>REAL-TIME WAVEFORM</h2><canvas id="wave" width="720" height="150"></canvas></section>
+ <section class="panel full"><h2>FREQUENCY SPECTRUM (FFT)</h2><canvas id="spectrum" width="720" height="150"></canvas></section>
+ <div class="metrics">
+  <div class="metric"><small>DOMINANT FREQUENCY</small><strong id="freq">-- Hz</strong></div>
+  <div class="metric"><small>LEVEL / RMS</small><strong id="level">-- %</strong></div>
+  <div class="metric"><small>PEAK FREQUENCY</small><strong id="peak">-- Hz</strong></div>
+ </div>
+ <div class="controls">
+  <button class="btn" id="start">เริ่มสแกน</button>
+  <button class="btn secondary" id="stop" disabled>หยุด</button>
+ </div>
+ <section class="panel"><h2>ผลการวิเคราะห์สัญญาณ</h2><div id="log">พร้อมเริ่มต้น — กด “เริ่มสแกน” และอนุญาตกล้องกับไมโครโฟน</div><div style="margin-top:8px"><span class="tag">MICROPHONE INPUT</span><span class="tag">CAMERA INPUT</span><span class="tag">FFT ANALYSIS</span><span class="tag">3D VISUALIZATION</span></div></section>
+ <p class="note"><b>ข้อจำกัดทางวิทยาศาสตร์:</b> รุ่นนี้วัดเสียงที่ไมโครโฟนรับได้และแสดงภาพจำลองตามสัญญาณเท่านั้น ไม่สามารถมองทะลุภาชนะ ระบุชนิดวัตถุ หรือยืนยันการสั่นของวัตถุภายในได้โดยตรง หากต้องการวัดแรงสั่นของผนังกล่องอย่างแม่นยำ ต้องใช้เซนเซอร์สัมผัส เช่น accelerometer เพิ่มเติม</p>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('video'), wave=$('wave'), spec=$('spectrum'), scene=$('scene');
+let stream=null,ctx=null,analyser=null,source=null,raf=0,active=false;
+const wctx=wave.getContext('2d'),sctx=spec.getContext('2d'),vctx=scene.getContext('2d');
+function grid(c,w,h){c.fillStyle='#071522';c.fillRect(0,0,w,h);c.strokeStyle='#173349';c.lineWidth=1;for(let x=0;x<w;x+=36){c.beginPath();c.moveTo(x,0);c.lineTo(x,h);c.stroke()}for(let y=0;y<h;y+=30){c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke()}}
+function drawScene(level,dominant,now){
+ const w=scene.width,h=scene.height;grid(vctx,w,h);
+ const cx=w/2,cy=h*.57,amp=5+level*48,phase=now*.002;
+ // glowing base ellipse
+ vctx.strokeStyle='#3188b9';vctx.lineWidth=2;vctx.beginPath();vctx.ellipse(cx,cy+65,155,24,0,0,Math.PI*2);vctx.stroke();
+ // cylindrical container wireframe
+ vctx.strokeStyle='#56c9f2';vctx.lineWidth=2;vctx.beginPath();vctx.ellipse(cx,cy-75,105,24,0,0,Math.PI*2);vctx.stroke();
+ vctx.beginPath();vctx.moveTo(cx-105,cy-75);vctx.lineTo(cx-105,cy+58);vctx.ellipse(cx,cy+58,105,24,0,Math.PI,0,true);vctx.moveTo(cx+105,cy-75);vctx.lineTo(cx+105,cy+58);vctx.stroke();
+ vctx.strokeStyle='#2879a8';vctx.beginPath();vctx.ellipse(cx,cy-75,105,24,0,Math.PI,Math.PI*2);vctx.stroke();
+ // vibration rings driven by measured RMS
+ for(let j=0;j<4;j++){let r=35+j*25+Math.sin(phase+j)*amp*.22;vctx.strokeStyle=`rgba(69,218,245,${.65-j*.12})`;vctx.beginPath();vctx.ellipse(cx,cy+15,r*1.5,r*.32,0,0,Math.PI*2);vctx.stroke()}
+ vctx.fillStyle='#55e5f5';vctx.font='15px system-ui';vctx.textAlign='center';vctx.fillText('LIVE SIGNAL MODEL',cx,h-15);
+ vctx.fillStyle='#b5d5e5';vctx.font='12px system-ui';vctx.fillText(`RMS ${Math.round(level*100)}%  ·  ${Math.round(dominant)} Hz`,cx,22);
+}
+function draw(){
+ if(!active||!analyser)return;
+ const n=analyser.fftSize,buf=new Uint8Array(n),freqs=new Uint8Array(analyser.frequencyBinCount);
+ analyser.getByteTimeDomainData(buf);analyser.getByteFrequencyData(freqs);
+ let sum=0;for(let i=0;i<n;i++){let v=(buf[i]-128)/128;sum+=v*v}const rms=Math.sqrt(sum/n),level=Math.min(1,rms*2.4);
+ // waveform
+ grid(wctx,wave.width,wave.height);wctx.strokeStyle='#55e5f5';wctx.lineWidth=2;wctx.beginPath();
+ for(let i=0;i<n;i++){let x=i/(n-1)*wave.width,y=(buf[i]/255)*wave.height;i?wctx.lineTo(x,y):wctx.moveTo(x,y)}wctx.stroke();
+ // spectrum
+ grid(sctx,spec.width,spec.height);let max=0,maxI=0;const bars=100,step=Math.max(1,Math.floor(freqs.length/bars));
+ for(let b=0;b<bars;b++){let val=0;for(let k=b*step;k<Math.min(freqs.length,(b+1)*step);k++)val=Math.max(val,freqs[k]);if(val>max){max=val;maxI=b*step}let bh=val/255*(spec.height-12);sctx.fillStyle='#1aa7c8';sctx.fillRect(b*spec.width/bars+1,spec.height-bh,spec.width/bars-3,bh)}
+ const hz=maxI*ctx.sampleRate/analyser.fftSize;
+ $('freq').textContent=Math.round(hz)+' Hz';$('peak').textContent=Math.round(hz)+' Hz';$('level').textContent=Math.round(level*100)+' %';
+ drawScene(level,hz,performance.now());
+ $('log').textContent=`รับเสียงจากไมโครโฟนแล้ว · sample rate ${ctx.sampleRate} Hz · ระดับสัญญาณ ${Math.round(level*100)}%`;
+ raf=requestAnimationFrame(draw);
+}
+$('start').addEventListener('click',async()=>{
+ try{
+  $('status').textContent='● CONNECTING';$('log').textContent='กำลังขออนุญาตใช้กล้องและไมโครโฟน…';
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:{facingMode:{ideal:'environment'}}});
+  video.srcObject=stream;await video.play();
+  ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+  analyser=ctx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=.72;
+  source=ctx.createMediaStreamSource(stream);source.connect(analyser);
+  active=true;$('start').disabled=true;$('stop').disabled=false;$('status').textContent='● SCANNING';draw();
+ }catch(e){$('status').textContent='● ERROR';$('log').textContent='เปิดใช้งานไม่ได้: '+e.message+'. โปรดใช้ Chrome และเปิดเว็บไซต์ผ่าน HTTPS พร้อมอนุญาตกล้อง/ไมโครโฟน';}
+});
+$('stop').addEventListener('click',()=>{
+ active=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();
+ stream=null;ctx=null;analyser=null;video.srcObject=null;$('start').disabled=false;$('stop').disabled=true;$('status').textContent='● STOPPED';$('log').textContent='หยุดการรับข้อมูลแล้ว';
+ $('freq').textContent='-- Hz';$('peak').textContent='-- Hz';$('level').textContent='-- %';
+});
+grid(wctx,wave.width,wave.height);grid(sctx,spec.width,spec.height);drawScene(0,0,0);
+if(!navigator.mediaDevices?.getUserMedia){$('log').textContent='เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง/ไมโครโฟน หรือเว็บไซต์ไม่ได้ใช้ HTTPS';$('start').disabled=true}
+</script>
+</body></html>
